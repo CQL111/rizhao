@@ -76,14 +76,30 @@ npm run build:single # 单文件构建（release/index.html，双击即用）
 
 ## 一次性工具：单文件 HTML（无需服务器）
 
-它本质上是个工具，不该为它养服务器。`npm run build:single` 会把整个应用（JS/CSS/suncalc）**内联成一个约 200KB 的 `index.html`**：
+它本质上是个工具，不该为它养服务器。`npm run build:single` 会把整个应用（JS/CSS/suncalc）**内联成一个约 200KB 的 `index.html`**，同时输出到：
+
+- `docs/index.html` —— **GitHub Pages 发布目录**（线上地址见下）
+- `release/index.html` —— 本地存档/分发
+
+特性：
 
 - **双击即用**：本地 `file://` 打开就能算——观测点、天空/轨迹、当日、全年、分析版全部可用；数据存在浏览器 localStorage 里。
-- **可分发**：把这一个 HTML 拷到 U 盘/发给别人都能用；也能当成 PWA 式的离线工具。
-- **唯一限制**：`file://` 下浏览器禁用摄像头与方向传感器，所以**「实景」页的实时 AR 在本地打不开摄像头**（分析版用滑块，不受影响）。
-- 要手机现场用实时 AR：把 `release/` 或 `dist/` 丢到任意**静态托管**（GitHub Pages / Netlify / Cloudflare Pages），自带 HTTPS 即解锁摄像头——这是“发布一个静态文件”，不是“维护服务器”。
+- **可分发**：把这一个 HTML 拷到 U 盘/发给别人都能用。
+- **唯一限制**：`file://` 下浏览器禁用摄像头与方向传感器，所以**「实景」页的实时 AR 本地打不开摄像头**（分析版滑块不受影响）。用线上 https 地址即可解锁摄像头。
+- 首次打开默认载入“北京 + 示例剖面”，立刻能看到结果；换成你的坐标和楼顶即可覆盖（自动存本地）。
 
-> 首次打开会默认载入“北京 + 示例剖面”，所以双击后立刻能看到结果；换成你的坐标和楼顶即可覆盖（自动存本地）。
+## 线上地址
+
+**https://cql111.github.io/rizhao/**（GitHub Pages，https，手机可用摄像头 AR）
+
+部署方式：`docs/` 是构建产物，由 `.github/workflows/deploy.yml`（GitHub Actions）在每次 push `main` 时发布。**改了代码要重新构建并提交 `docs/`**：
+
+```bash
+npm run build:single
+git add docs release && git commit -m "rebuild" && git push
+```
+
+> `.nojekyll` 已放进 `docs/`，关闭 Jekyll（避免其忽略路径）。仓库是 public（免费 Pages 要求）。
 
 ## 目录
 
