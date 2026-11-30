@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AppState } from '../state/useAppState'
 import { PRESET_AZIMUTH, PRESET_LABEL, type CapturePreset } from '../domain/skyline/capture'
 import { elevationForBuilding, impliedFloors } from '../domain/skyline/estimate'
+import { geolocationSupport, getPosition, isInAppBrowser } from '../capture/geolocation'
 
 const PRESETS = Object.keys(PRESET_AZIMUTH) as CapturePreset[]
 
@@ -9,6 +10,7 @@ export function SetupView({ state }: { state: AppState }) {
   const { geo, setGeo, tz, setTz, showDemo, skyline, setSkyline } = state
   const [lat, setLat] = useState(String(geo.lat))
   const [lon, setLon] = useState(String(geo.lon))
+  const [geoNote, setGeoNote] = useState<{ kind: 'ok' | 'err' | 'loading'; text: string } | null>(null)
 
   const [floors, setFloors] = useState('30')
   const [distance, setDistance] = useState('50')
@@ -26,20 +28,38 @@ export function SetupView({ state }: { state: AppState }) {
     }
   }
 
-  const useMyLocation = () => {
-    if (!navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const la = Number(pos.coords.latitude.toFixed(6))
-        const lo = Number(pos.coords.longitude.toFixed(6))
-        setLat(String(la))
-        setLon(String(lo))
-        setGeo({ lat: la, lon: lo })
-      },
-      () => {},
-      { enableHighAccuracy: true, timeout: 8000 },
-    )
+  /** 自动定位：先检查支持/安全上下文，再请求；失败给出可读原因。 */
+  const locate = async () => {
+    const support = geolocationSupport()
+    if (!support.ok) {
+      setGeoNote({ kind: 'err', text: support.reason ?? '无法定位' })
+      return
+    }
+    setGeoNote({ kind: 'loading', text: '正在获取你的位置…' })
+    try {
+      const fix = await getPosition()
+      setLat(String(fix.lat))
+      setLon(String(fix.lon))
+      setGeo({ lat: fix.lat, lon: fix.lon })
+      setGeoNote({
+        kind: 'ok',
+        text: `已自动定位（精度约 ${Math.round(fix.accuracy)} 米）`,
+      })
+    } catch (e) {
+      setGeoNote({ kind: 'err', text: e instanceof Error ? e.message : String(e) })
+    }
   }
+
+  // 首次进入观测点页时自动尝试定位一次（不打扰：失败仅给提示，可手动填）
+  useEffect(() => {
+    const support = geolocationSupport()
+    if (support.ok) void locate()
+    else if (isInAppBrowser() || !window.isSecureContext) {
+      // 在明显打不开定位的环境里也提前告知，用户不会对着“没反应的按钮”干等
+      setGeoNote({ kind: 'err', text: support.reason ?? '' })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const f = parseFloat(floors)
   const d = parseFloat(distance)
@@ -69,13 +89,31 @@ export function SetupView({ state }: { state: AppState }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn-sm btn-ghost" onClick={useMyLocation}>
-            用我的定位
+          <button className="btn-sm btn-ghost" onClick={locate} disabled={geoNote?.kind === 'loading'}>
+            {geoNote?.kind === 'loading' ? '定位中…' : '📍 自动定位'}
           </button>
           <button className="btn-sm btn-primary" onClick={applyGeo}>
             应用坐标
           </button>
         </div>
+        {geoNote && (
+          <div
+            className="tiny"
+            style={{
+              marginTop: 8,
+              whiteSpace: 'pre-line',
+              lineHeight: 1.6,
+              color:
+                geoNote.kind === 'ok' ? 'var(--ok)' : geoNote.kind === 'err' ? '#ffd9a8' : 'var(--accent-2)',
+              background: geoNote.kind === 'err' ? 'rgba(255,183,3,0.08)' : 'transparent',
+              border: geoNote.kind === 'err' ? '1px solid rgba(255,183,3,0.25)' : 'none',
+              borderRadius: 10,
+              padding: geoNote.kind === 'err' ? '8px 10px' : 0,
+            }}
+          >
+            {geoNote.text}
+          </div>
+        )}
         <div className="field" style={{ marginTop: 12 }}>
           <label>时区（决定“几点”的换算）</label>
           <select value={tz} onChange={(e) => setTz(e.target.value)}>

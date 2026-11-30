@@ -102,6 +102,9 @@ export function LiveView({ state }: { state: AppState }) {
     return subscribeOrientation(setOrient)
   }, [orientOn])
 
+  // 是否处在微信/QQ/支付宝等“内置浏览器”（对摄像头最不友好）
+  const inApp = isInAppBrowser()
+
   // 相机
   const videoRef = useRef<HTMLVideoElement>(null)
   const [camOn, setCamOn] = useState(false)
@@ -109,8 +112,13 @@ export function LiveView({ state }: { state: AppState }) {
 
   const startCamera = async () => {
     setCamErr(null)
+    // 1) 浏览器根本不提供 getUserMedia（多半是 http；或老浏览器）
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCamErr('当前环境不支持摄像头（需 HTTPS；微信等内置浏览器可能禁用，请用 Safari/Chrome 打开）')
+      setCamErr(
+        !window.isSecureContext
+          ? '当前是非安全来源（http）。浏览器只在 https（或 localhost）下开放摄像头。请改用线上 https 地址打开。'
+          : '此浏览器不支持调用摄像头。请换用较新的 Chrome / Safari。',
+      )
       return
     }
     try {
@@ -124,7 +132,7 @@ export function LiveView({ state }: { state: AppState }) {
         setCamOn(true)
       }
     } catch (e) {
-      setCamErr('无法打开摄像头：' + (e instanceof Error ? e.message : String(e)))
+      setCamErr(describeCameraError(e, inApp))
     }
   }
 
@@ -210,7 +218,33 @@ export function LiveView({ state }: { state: AppState }) {
         </div>
       </div>
 
-      {camErr && <div className="disclaimer" style={{ marginBottom: 12 }}>{camErr}</div>}
+      {camErr && (
+        <div className="disclaimer" style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: 8 }}>{camErr}</div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn-sm btn-primary" style={{ width: 'auto' }} onClick={startCamera}>
+              再试一次
+            </button>
+            <button
+              className="btn-sm btn-ghost"
+              style={{ width: 'auto' }}
+              onClick={async () => {
+                try {
+                  const st = await navigator.permissions?.query({ name: 'camera' as PermissionName })
+                  setCamErr(`摄像头权限状态：${st?.state ?? '未知'}（若为 denied，请在浏览器站点设置里手动允许）`)
+                } catch {
+                  setCamErr('此浏览器不支持查询权限状态；请到浏览器“站点设置 → 摄像头”里允许本网站。')
+                }
+              }}
+            >
+              查权限状态
+            </button>
+            <button className="btn-sm btn-ghost" style={{ width: 'auto' }} onClick={() => setCamErr(null)}>
+              关闭提示
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 怎么用 */}
       <div className="card">
@@ -396,6 +430,42 @@ function EdgeArrow({ proj }: { proj: { x: number; y: number; relAz: number; relA
 }
 
 /* ---------- 纯函数 ---------- */
+
+/** 判断是否在微信/QQ/支付宝/微博/钉钉等内置浏览器里。 */
+function isInAppBrowser(): boolean {
+  const ua = navigator.userAgent.toLowerCase()
+  if (/micromessenger|weibo|alipay|dingtalk|miniprogram/.test(ua)) return true
+  // QQ 内置浏览器（原文含 " QQ/"）
+  return /\sqq\//.test(ua)
+}
+
+/** 把 getUserMedia 的各种错误翻译成中文可操作提示。 */
+function describeCameraError(e: unknown, inApp: boolean): string {
+  const name = e instanceof DOMException ? e.name : ''
+  const inAppHint = inApp
+    ? '检测到你在微信/QQ 等内置浏览器里——这类浏览器常直接禁用摄像头，请点右上角“在浏览器打开”，用 Safari / Chrome 访问。'
+    : ''
+  switch (name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      // 正是用户看到的 "not allowed by the user agent or the platform in the current context"
+      return [
+        '摄像头权限被拒绝。常见原因与处理：',
+        '• 之前点了“不允许”——回到地址栏左侧的🔒/站点设置里把“摄像头”改成允许，再点下方“再试一次”；',
+        '• iPhone 系统层面：设置 → Safari → 摄像头，选“允许”；',
+        '• 桌面测试若无摄像头/被占用，也会报这个。',
+        '（不影响其它页面：观测点/当日/全年/分析版都不需要摄像头。）',
+        ...(inApp ? [inAppHint] : []),
+      ].join('\n')
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return '没找到可用摄像头。可能这台设备没有摄像头，或被其它应用占用。不影响其它页面。'
+    case 'NotReadableError':
+      return '摄像头被其它应用占用（比如正在视频通话）。关掉占用它的程序后重试。'
+    default:
+      return `无法打开摄像头：${e instanceof Error ? e.message : String(e)}`
+  }
+}
 
 function currentHour(tz: string): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date())
