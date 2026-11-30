@@ -105,6 +105,18 @@ export function LiveView({ state }: { state: AppState }) {
   const effHour = hour
   const sun = nearest(samples, effHour)
 
+  // 当天日出/日落点：轨迹两端，用于在画面上标注“太阳从哪升起、从哪落下”
+  const sunEvents = useMemo(() => {
+    const above = samples.filter((s) => s.altitudeDeg > 0)
+    if (!above.length) return null
+    const first = above[0]
+    const last = above[above.length - 1]
+    return {
+      sunrise: { azimuth: first.azimuthDeg, altitude: first.altitudeDeg, hour: first.wallHour },
+      sunset: { azimuth: last.azimuthDeg, altitude: last.altitudeDeg, hour: last.wallHour },
+    }
+  }, [samples])
+
   // “现在”模式：跟随真实时间（每 15 秒刷新）
   useEffect(() => {
     if (!isNow) return
@@ -249,6 +261,11 @@ export function LiveView({ state }: { state: AppState }) {
               <polyline key={i} points={seg} fill="none" stroke="rgba(255,183,3,0.45)" strokeWidth={1} strokeLinecap="round" />
             ))}
 
+            {/* 日出 / 日落点标注：在画面内就用小三角+文字，不在画面内就在边缘给方向 */}
+            {sunEvents && (
+              <SunEventsOverlay sunrise={sunEvents.sunrise} sunset={sunEvents.sunset} heading={heading} />
+            )}
+
             {/* 太阳标记 */}
             {sunProj && sunProj.visible && sun && (
               <>
@@ -279,18 +296,30 @@ export function LiveView({ state }: { state: AppState }) {
               left: 8,
               right: 8,
               display: 'flex',
-              justifyContent: 'space-between',
+              flexDirection: 'column',
               gap: 6,
               pointerEvents: 'none',
             }}
           >
-            <span className="pill" style={{ background: 'rgba(11,16,32,0.72)' }}>
-              视角 {compassLabel(heading)} {Math.round(heading)}°
-            </span>
-            {sun && sun.altitudeDeg > 0 && (
-              <span className="pill" style={{ background: 'rgba(11,16,32,0.72)', color: sunProj?.visible ? '#ffe08a' : '#9aa4c0' }}>
-                太阳 {compassLabel(sun.azimuthDeg)} {Math.round(sun.azimuthDeg)}° · 高 {Math.round(sun.altitudeDeg)}°
+            <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
+              <span className="pill" style={{ background: 'rgba(11,16,32,0.72)' }}>
+                视角 {compassLabel(heading)} {Math.round(heading)}°
               </span>
+              {sun && sun.altitudeDeg > 0 && (
+                <span className="pill" style={{ background: 'rgba(11,16,32,0.72)', color: sunProj?.visible ? '#ffe08a' : '#9aa4c0' }}>
+                  太阳 {compassLabel(sun.azimuthDeg)} {Math.round(sun.azimuthDeg)}° · 高 {Math.round(sun.altitudeDeg)}°
+                </span>
+              )}
+            </div>
+            {sunEvents && sun && (
+              <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                <span className="pill" style={{ background: 'rgba(11,16,32,0.72)', color: '#ffd9a8' }}>
+                  🌅 日出 {compassLabel(sunEvents.sunrise.azimuth)} · {formatHM(sunEvents.sunrise.hour)}
+                </span>
+                <span className="pill" style={{ background: 'rgba(11,16,32,0.72)', color: '#ffb48a' }}>
+                  🌇 日落 {compassLabel(sunEvents.sunset.azimuth)} · {formatHM(sunEvents.sunset.hour)}
+                </span>
+              </div>
             )}
           </div>
 
@@ -545,6 +574,68 @@ function EdgeArrow({ proj, sunAz }: { proj: { relAz: number; relAlt: number }; s
 function compassLabel(az: number): string {
   const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
   return dirs[Math.round((((az % 360) + 360) % 360) / 45) % 8]
+}
+
+/**
+ * 日出/日落点标注：在水平视野内就画一个带文字的三角（↑/↓ 表示升落），
+ * 落在画面左/右侧外时，在对应边缘画一个小标记 + 方向文字，提示“往这边看能看到它升起/落下”。
+ */
+function SunEventsOverlay({
+  sunrise,
+  sunset,
+  heading,
+}: {
+  sunrise: { azimuth: number; altitude: number }
+  sunset: { azimuth: number; altitude: number }
+  heading: number
+}) {
+  const items: { tag: '日出' | '日落'; color: string; az: number; alt: number }[] = [
+    { tag: '日出', color: '#ffd9a8', az: sunrise.azimuth, alt: sunrise.altitude },
+    { tag: '日落', color: '#ffb48a', az: sunset.azimuth, alt: sunset.altitude },
+  ]
+  return (
+    <g fontFamily="-apple-system, PingFang SC, sans-serif">
+      {items.map((it) => {
+        const p = project(it.az, it.alt, heading, 0)
+        const inView = Math.abs(p.relAz) < HFOV / 2
+        if (inView) {
+          return (
+            <g key={it.tag}>
+              <circle cx={p.x} cy={p.y} r={1.6} fill={it.color} stroke="#0b1020" strokeWidth={0.4} />
+              <text
+                x={p.x}
+                y={p.y - 2.6}
+                fill={it.color}
+                fontSize={3.4}
+                fontWeight={700}
+                textAnchor="middle"
+                style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.75)', strokeWidth: 0.5 }}
+              >
+                {it.tag === '日出' ? '↑日出' : '↓日落'}
+              </text>
+            </g>
+          )
+        }
+        // 不在视野：贴到左/右边缘
+        const right = p.relAz > 0
+        const x = right ? W - 4 : 4
+        return (
+          <text
+            key={it.tag}
+            x={x}
+            y={26 + (it.tag === '日落' ? 8 : 0)}
+            fill={it.color}
+            fontSize={3.6}
+            fontWeight={700}
+            textAnchor={right ? 'end' : 'start'}
+            style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.75)', strokeWidth: 0.5 }}
+          >
+            {it.tag === '日出' ? '↑日出' : '↓日落'} {right ? '→' : '←'}
+          </text>
+        )
+      })}
+    </g>
+  )
 }
 
 /* ---------- 纯函数 ---------- */
