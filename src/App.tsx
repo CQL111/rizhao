@@ -6,16 +6,18 @@ import { TimelineView } from './views/TimelineView'
 import { AnnualView } from './views/AnnualView'
 import { LiveView } from './views/LiveView'
 import { AnalysisView } from './views/AnalysisView'
+import { DecisionView } from './views/DecisionView'
 import { SkylineEditor } from './components/SkylineEditor'
 import type { TabKey } from './state/useAppState'
 
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'live', label: '实景' },
-  { key: 'analysis', label: '分析' },
+  { key: 'decision', label: '决策' },
   { key: 'setup', label: '观测点' },
   { key: 'overlay', label: '天空/轨迹' },
   { key: 'timeline', label: '当日' },
   { key: 'annual', label: '全年' },
+  { key: 'live', label: '实景' },
+  { key: 'analysis', label: '分析' },
 ]
 
 export default function App() {
@@ -50,6 +52,7 @@ export default function App() {
       {tab === 'annual' && <AnnualView state={state} />}
       {tab === 'live' && <LiveView state={state} />}
       {tab === 'analysis' && <AnalysisView state={state} />}
+      {tab === 'decision' && <DecisionView state={state} />}
 
       <footer style={{ marginTop: 18 }} className="center">
         <span className="tiny muted">

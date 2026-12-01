@@ -9,7 +9,7 @@ import { projectSunPath } from '../domain/skyline/overlay'
 import { sunPosition } from '../domain/solar/ephemeris'
 import { DEFAULT_GEO, EXAMPLE_SKYLINE, loadProject, saveProject, type Project } from '../storage/project'
 
-export type TabKey = 'setup' | 'overlay' | 'timeline' | 'annual' | 'live' | 'analysis'
+export type TabKey = 'decision' | 'setup' | 'overlay' | 'timeline' | 'annual' | 'live' | 'analysis'
 
 interface DateParts {
   year: number
@@ -47,7 +47,7 @@ export interface AppState {
 
 export function useAppState(): AppState {
   const saved = useMemo(() => loadProject(), [])
-  const [tab, setTab] = useState<TabKey>('setup')
+  const [tab, setTab] = useState<TabKey>('decision')
   // 首次打开（无存档）直接给“北京 + 示例剖面”，双击 HTML 就能看到结果，而不是空白页
   const [geo, setGeo] = useState<GeoPoint>(saved?.geo ?? DEFAULT_GEO)
   const [tz, setTz] = useState<string>(saved?.tz ?? DEFAULT_TIMEZONE)
